@@ -1,0 +1,39 @@
+{
+  "_format": "hh3-sol-build-info-1",
+  "id": "solc-0_8_28-c5eea9bbc045ad972440df8a0c5fc39b00eceec7",
+  "solcVersion": "0.8.28",
+  "solcLongVersion": "0.8.28+commit.7893614a",
+  "userSourceNameMap": {
+    "contracts/Farm.sol": "project/contracts/Farm.sol"
+  },
+  "input": {
+    "language": "Solidity",
+    "settings": {
+      "evmVersion": "cancun",
+      "optimizer": {
+        "enabled": true,
+        "runs": 200
+      },
+      "outputSelection": {
+        "*": {
+          "": [
+            "ast"
+          ],
+          "*": [
+            "abi",
+            "evm.bytecode",
+            "evm.deployedBytecode",
+            "evm.methodIdentifiers",
+            "metadata"
+          ]
+        }
+      },
+      "remappings": []
+    },
+    "sources": {
+      "project/contracts/Farm.sol": {
+        "content": "// SPDX-License-Identifier: UNLICENSED\r\npragma solidity ^0.8.28;\r\n\r\ncontract Farm {\r\n\r\n    error DoNotHaveLand(uint256 landID);\r\n    error AlreadyPlanted(uint256 landID);\r\n    error NotPlanted(uint256 landID);\r\n    error AlreadyGolden(uint256 landID);\r\n    error NotMatured(uint256 landID);\r\n    error InsufficientTokens(uint256 tokenID);\r\n    error InvalidFruit(uint256 fruitID);\r\n    error Unauthorized();\r\n    error ContractPausedAlready();\r\n    \r\n    enum FarmLevel { Normal, Golden }\r\n\r\n    struct Land {\r\n        uint256 id;\r\n        uint256 speed;\r\n        uint256 plantedAt;\r\n        uint256 seedID;\r\n        FarmLevel level;\r\n    }\r\n\r\n    struct SeedConfig {\r\n        uint256 matureTime; // 成熟时间（秒）\r\n        uint256 rewardTokenID; // 奖励果实ID\r\n        uint256 rewardAmount; // 奖励数量\r\n    }\r\n\r\n    // 事件定义\r\n    event LandClaimed(address indexed user, uint256 indexed landID, FarmLevel level);\r\n    event LandUpgraded(address indexed user, uint256 indexed landID, FarmLevel newLevel);\r\n    event SeedPlanted(address indexed user, uint256 indexed landID, uint256 seedID, uint256 plantedAt);\r\n    event SeedConsumed(address indexed user, uint256 indexed seedID, uint256 amount);\r\n    event TokenTransferred(address indexed user, uint256 indexed tokenID, uint256 amount);\r\n    event CropHarvested(address indexed user, uint256 indexed landID, uint256 seedID, uint256 rewardTokenID, uint256 rewardAmount);\r\n    event GoldExchanged(address indexed user, uint256 indexed fruitID, uint256 amount, uint256 goldValue);\r\n    event SeedConfigUpdated(uint256 indexed seedID, uint256 matureTime, uint256 rewardTokenID, uint256 rewardAmount);\r\n    event FruitPriceUpdated(uint256 indexed fruitID, uint256 price);\r\n    event ContractPaused(address indexed admin);\r\n    event ContractUnpaused(address indexed admin);\r\n\r\n    mapping(address => mapping(uint256 => Land)) public userLandMap;\r\n    mapping(address => uint256) public userLandCount;\r\n    mapping(uint256 => SeedConfig) public seedConfigs; // 种子ID => 配置\r\n    mapping(address => mapping(uint256 => uint256)) public tokenBalances; // 用户 => TokenID => 数量\r\n    mapping(address => uint256) public goldBalances; // 用户 => 金币数量\r\n    mapping(uint256 => uint256) public fruitPrices; // 果实ID => 金币价格\r\n    address public owner; // 合约所有者\r\n    bool public paused; // 合约暂停状态\r\n\r\n    // 修饰器：验证土地所有权\r\n    modifier onlyLandOwner(uint256 landID) {\r\n        if (userLandMap[msg.sender][landID].id != landID) revert DoNotHaveLand(landID);\r\n        _;\r\n    }\r\n\r\n    // 修饰器：验证合约所有者\r\n    modifier onlyOwner() {\r\n        if (msg.sender != owner) revert Unauthorized();\r\n        _;\r\n    }\r\n\r\n    // 修饰器：验证合约未暂停\r\n    modifier whenNotPaused() {\r\n        if (paused) revert ContractPausedAlready();\r\n        _;\r\n    }\r\n\r\n    constructor() {\r\n        owner = msg.sender; // 设置合约部署者为所有者\r\n        paused = false; // 初始状态为未暂停\r\n    }\r\n\r\n    // 暂停合约\r\n    function pause() external onlyOwner {\r\n        paused = true;\r\n        emit ContractPaused(msg.sender);\r\n    }\r\n\r\n    // 恢复合约\r\n    function unpause() external onlyOwner {\r\n        paused = false;\r\n        emit ContractUnpaused(msg.sender);\r\n    }\r\n\r\n    // 设置种子配置\r\n    function setSeedConfig(uint256 seedID, uint256 matureTime, uint256 rewardTokenID, uint256 rewardAmount) external onlyOwner {\r\n        seedConfigs[seedID] = SeedConfig(matureTime, rewardTokenID, rewardAmount);\r\n        emit SeedConfigUpdated(seedID, matureTime, rewardTokenID, rewardAmount);\r\n    }\r\n\r\n    // 设置果实价格\r\n    function setFruitPrice(uint256 fruitID, uint256 price) external onlyOwner {\r\n        fruitPrices[fruitID] = price;\r\n        emit FruitPriceUpdated(fruitID, price);\r\n    }\r\n\r\n    function hasLand(address user, uint256 landID) public view returns (bool) {\r\n        return userLandMap[user][landID].id == landID;\r\n    }\r\n\r\n    function claimLand() external whenNotPaused {\r\n        uint256 landID = userLandCount[msg.sender] + 1;\r\n        userLandMap[msg.sender][landID] = Land(landID, 1, 0, 0, FarmLevel.Normal);\r\n        userLandCount[msg.sender] = landID;\r\n        emit LandClaimed(msg.sender, landID, FarmLevel.Normal);\r\n    }\r\n\r\n    function upgradeLand(uint256 landID) external onlyLandOwner(landID) whenNotPaused {\r\n        Land storage land = userLandMap[msg.sender][landID];\r\n        if (land.level == FarmLevel.Golden) revert AlreadyGolden(landID);\r\n        land.level = FarmLevel.Golden;\r\n        land.speed = 2;\r\n        emit LandUpgraded(msg.sender, landID, FarmLevel.Golden);\r\n    }\r\n\r\n    function plantSeed(uint256 landID, uint256 seedID) external onlyLandOwner(landID) whenNotPaused {\r\n        Land storage land = userLandMap[msg.sender][landID];\r\n        if (land.plantedAt != 0) revert AlreadyPlanted(landID);\r\n        if (tokenBalances[msg.sender][seedID] < 1) revert InsufficientTokens(seedID);\r\n\r\n        tokenBalances[msg.sender][seedID] -= 1;\r\n        land.plantedAt = block.timestamp;\r\n        land.seedID = seedID;\r\n        emit SeedConsumed(msg.sender, seedID, 1);\r\n        emit SeedPlanted(msg.sender, landID, seedID, block.timestamp);\r\n    }\r\n\r\n    function harvest(uint256 landID) external onlyLandOwner(landID) whenNotPaused {\r\n        Land storage land = userLandMap[msg.sender][landID];\r\n        if (land.plantedAt == 0) revert NotPlanted(landID);\r\n\r\n        SeedConfig memory config = seedConfigs[land.seedID];\r\n        uint256 matureTime = config.matureTime / land.speed; // 考虑土地加速效果\r\n        if (block.timestamp < land.plantedAt + matureTime) revert NotMatured(landID);\r\n\r\n        // 发放果实奖励\r\n        tokenBalances[msg.sender][config.rewardTokenID] += config.rewardAmount;\r\n        emit TokenTransferred(msg.sender, config.rewardTokenID, config.rewardAmount);\r\n        emit CropHarvested(msg.sender, landID, land.seedID, config.rewardTokenID, config.rewardAmount);\r\n        \r\n        // 重置土地状态\r\n        land.plantedAt = 0;\r\n        land.seedID = 0;\r\n    }\r\n\r\n    // 兑换金币\r\n    function exchangeGold(uint256 fruitID, uint256 amount) external whenNotPaused {\r\n        if (fruitPrices[fruitID] == 0) revert InvalidFruit(fruitID);\r\n        if (tokenBalances[msg.sender][fruitID] < amount) revert InsufficientTokens(fruitID);\r\n        \r\n        uint256 goldValue = fruitPrices[fruitID] * amount;\r\n        tokenBalances[msg.sender][fruitID] -= amount;\r\n        goldBalances[msg.sender] += goldValue;\r\n        emit GoldExchanged(msg.sender, fruitID, amount, goldValue);\r\n    }\r\n\r\n    // 查询果实价格\r\n    function getFruitPrice(uint256 fruitID) external view returns (uint256) {\r\n        return fruitPrices[fruitID];\r\n    }\r\n\r\n    // 用户主动领取Token\r\n    function claimTokens(uint256 tokenID, uint256 amount) external whenNotPaused {\r\n        tokenBalances[msg.sender][tokenID] += amount;\r\n        emit TokenTransferred(msg.sender, tokenID, amount);\r\n    }\r\n}"
+      }
+    }
+  }
+}
